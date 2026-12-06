@@ -1,0 +1,14 @@
+[project]
+name = "omnidub"
+version = "0.1.0"
+description = "基于 Gemini 4 Live Translate 的全场景实时音视频同传配音与双语字幕工作台"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.2",
+    "google-genai>=3.7.0",
+    "numpy>=2.5.5",
+    "pyaudiowpatch>=0.2.12.9",
+    "uvicorn[standard]>=0.55.0",
+    "websockets>=17.4",
+]
