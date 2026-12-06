@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniDub // Gemini 4 Live Translate 全场景实时同传台</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%233b82f6'/><text x='16' y='21' text-anchor='middle' font-size='13' font-family='sans-serif' font-weight='bold' fill='white'>OD</text></svg>" />
-  <link rel="stylesheet" href="/static/style.css?v=4" />
+  <link rel="stylesheet" href="/static/style.css?v=5" />
 </head>
 <body>
   <div class="app-shell">
@@ -16,34 +16,46 @@
         <div class="brand-title">OmniDub</div>
         <span id="statusPill" class="status-pill idle">
           <span class="dot"></span>
-          <span id="statusText">待机就绪</span>
+          <span id="statusText" data-i18n="statusIdle">待机就绪</span>
         </span>
       </div>
 
       <div class="controls-group">
-        <label class="select-wrap" title="同传模型">
-          <span class="select-tag">模型</span>
+        <label class="select-wrap" data-i18n-title="titleModel" title="选择同传模型">
+          <span class="select-tag" data-i18n="labelModel">模型</span>
           <select id="modelSelect"></select>
         </label>
 
-        <label class="select-wrap" title="目标翻译语言">
-          <span class="select-tag">译为</span>
-          <select id="langSelect"></select>
-        </label>
+        <div class="lang-pair-group">
+          <label class="select-wrap" data-i18n-title="titleTarget" title="选择目标翻译语言">
+            <span class="select-tag" data-i18n="labelTarget">译为</span>
+            <select id="langSelect"></select>
+          </label>
+          <button
+            id="btnSwapLang"
+            class="btn btn-swap"
+            type="button"
+            data-i18n="btnSwapLang"
+            data-i18n-title="titleSwapLang"
+            title="一键在中文 (cmn-CN) 与英文 (en-US) 间快速互切"
+          >
+            中⇄英
+          </button>
+        </div>
 
-        <button id="btnCaptureTab" class="btn btn-primary" type="button" title="支持任意网页标签页、应用窗口或整个屏幕音频">
+        <button id="btnCaptureTab" class="btn btn-primary" type="button" data-i18n="btnTab" data-i18n-title="titleTab" title="支持任意网页标签页、应用窗口或整个屏幕音频">
           网页 / 屏幕音频
         </button>
-        <button id="btnCaptureSystem" class="btn btn-secondary" type="button" title="免虚拟声卡直抓本机全部系统播放声音">
+        <button id="btnCaptureSystem" class="btn btn-secondary" type="button" data-i18n="btnSystem" data-i18n-title="titleSystem" title="免虚拟声卡直抓本机全部系统播放声音">
           系统全局内录
         </button>
-        <button id="btnOpenFile" class="btn btn-secondary" type="button" title="打开本地视频或音频文件一边播一边同传">
+        <button id="btnOpenFile" class="btn btn-secondary" type="button" data-i18n="btnFile" data-i18n-title="titleFile" title="打开本地视频或音频文件一边播一边同传">
           本地文件
         </button>
-        <button id="btnCaptureMic" class="btn btn-secondary" type="button">
+        <button id="btnCaptureMic" class="btn btn-secondary" type="button" data-i18n="btnMic">
           麦克风
         </button>
-        <button id="btnStop" class="btn btn-danger hidden" type="button">
+        <button id="btnStop" class="btn btn-danger hidden" type="button" data-i18n="btnStop">
           停止同传
         </button>
 
@@ -51,16 +63,19 @@
 
         <div class="divider"></div>
 
-        <button id="btnExport" class="btn btn-ghost" type="button" title="导出双语文本记录">
+        <button id="btnExport" class="btn btn-ghost" type="button" data-i18n="btnExport" data-i18n-title="titleExport" title="导出双语文本记录">
           导出
         </button>
-        <button id="btnClear" class="btn btn-ghost" type="button" title="清空字幕流">
+        <button id="btnClear" class="btn btn-ghost" type="button" data-i18n="btnClear" data-i18n-title="titleClear" title="清空字幕流">
           清空
         </button>
-        <button id="btnSettings" class="btn btn-ghost" type="button" title="内录声卡、密钥与术语设置">
+        <button id="btnSettings" class="btn btn-ghost" type="button" data-i18n="btnSettings" data-i18n-title="titleSettings" title="内录声卡、密钥与术语设置">
           设置
         </button>
-        <span id="keyBadge" class="key-badge">检测密钥中...</span>
+        <button id="btnUiLang" class="btn btn-lang" type="button" data-i18n-title="titleUiLang" title="切换界面显示语言 (中文 / English)">
+          <span class="lang-active">中</span> / EN
+        </button>
+        <span id="keyBadge" class="key-badge" data-i18n="keyChecking">检测密钥中...</span>
       </div>
     </header>
 
@@ -68,25 +83,25 @@
     <section id="settingsDrawer" class="settings-drawer hidden">
       <div class="settings-grid">
         <label class="field">
-          <span>系统全局内录设备（WASAPI Loopback）</span>
+          <span data-i18n="cfgLoopbackLabel">系统全局内录设备（WASAPI Loopback）</span>
           <select id="loopbackSelect"></select>
         </label>
         <label class="field">
-          <span>自定义 Gemini API Key（留空自动读取环境变量）</span>
-          <input id="apiKeyInput" type="password" placeholder="AIza...（可选覆盖）" autocomplete="off" />
+          <span data-i18n="cfgApiKeyLabel">自定义 Gemini API Key（留空自动读取环境变量）</span>
+          <input id="apiKeyInput" type="password" data-i18n-placeholder="cfgApiKeyPlaceholder" placeholder="AIza...（可选覆盖）" autocomplete="off" />
         </label>
         <label class="field">
-          <span>领域术语 / 语境提示（System Instruction，可选）</span>
-          <input id="instructionInput" type="text" placeholder="例如：这是一场 AI 科技分享，遇到专业术语请保持准确口语化表达" />
+          <span data-i18n="cfgInstructionLabel">领域术语 / 语境提示（System Instruction，可选）</span>
+          <input id="instructionInput" type="text" data-i18n-placeholder="cfgInstructionPlaceholder" placeholder="例如：这是一场 AI 科技分享，遇到专业术语请保持准确口语化表达" />
         </label>
         <div class="checkbox-col">
           <label class="checkbox-field">
             <input id="toggleOverlay" type="checkbox" checked />
-            <span>左侧画面底部显示悬浮字幕</span>
+            <span data-i18n="cfgToggleOverlay">左侧画面底部显示悬浮字幕</span>
           </label>
-          <label class="checkbox-field" title="系统全局内录与播放在同一台扬声器时，建议保持开启防止声音无限套娃">
+          <label class="checkbox-field" data-i18n-title="cfgTitleAntiEcho" title="系统全局内录与播放在同一台扬声器时，建议保持开启防止声音无限套娃">
             <input id="toggleAntiEcho" type="checkbox" checked />
-            <span>系统内录自动静音同传防回声</span>
+            <span data-i18n="cfgToggleAntiEcho">系统内录自动静音同传防回声</span>
           </label>
         </div>
       </div>
@@ -101,54 +116,54 @@
 
           <!-- 未开始时的全场景引导卡（支持直接拖入文件） -->
           <div id="emptyStage" class="empty-stage">
-            <div class="empty-badge">UNIVERSAL LIVE TRANSLATION</div>
-            <h2>全场景音视频实时同传工作台</h2>
+            <div class="empty-badge" data-i18n="emptyBadge">UNIVERSAL LIVE TRANSLATION</div>
+            <h2 data-i18n="emptyTitle">全场景音视频实时同传工作台</h2>
             <ul class="guide-list">
-              <li><strong>网页 / 屏幕音频</strong>：捕获 YouTube、B 站、Netflix、网课、播客或「整个屏幕 + 系统音频」。</li>
-              <li><strong>系统全局内录</strong>：免装虚拟声卡，直抓本机声卡所有声音（PotPlayer、Zoom、微信语音、游戏等）。</li>
-              <li><strong>本地音视频直拖</strong>：把 <code>.mp4 / .mkv / .mp3 / .wav</code> 文件直接拖到这里，支持原声调至 0% 纯听 AI 中文配音。</li>
-              <li><strong>麦克风</strong>：直接采集现场人声对话实时翻译。</li>
+              <li data-i18n-html="guideTab"><strong>网页 / 屏幕音频</strong>：捕获 YouTube、B 站、Netflix、网课、播客或「整个屏幕 + 系统音频」。</li>
+              <li data-i18n-html="guideSystem"><strong>系统全局内录</strong>：免装虚拟声卡，直抓本机声卡所有声音（PotPlayer、Zoom、微信语音、游戏等）。</li>
+              <li data-i18n-html="guideFile"><strong>本地音视频直拖</strong>：把 <code>.mp4 / .mkv / .mp3 / .wav</code> 文件直接拖到这里，支持原声调至 0% 纯听 AI 中文配音。</li>
+              <li data-i18n-html="guideMic"><strong>麦克风</strong>：直接采集现场人声对话实时翻译。</li>
             </ul>
-            <div class="drop-hint">可直接将本地视频或音频文件拖拽到此区域开始实时同传</div>
+            <div class="drop-hint" data-i18n="dropHint">可直接将本地视频或音频文件拖拽到此区域开始实时同传</div>
           </div>
 
           <!-- 系统内录 / 麦克风纯音频模式的波形视觉卡 -->
           <div id="audioStage" class="audio-stage hidden">
             <div class="pulse-ring"></div>
-            <div id="audioStageTitle" class="audio-stage-title">正在监听系统全局音频...</div>
+            <div id="audioStageTitle" class="audio-stage-title">Windows 系统全局音频内录中</div>
             <div id="audioStageSub" class="audio-stage-sub">任意软件发出的声音都会实时送入 Gemini 4 Live Translate</div>
           </div>
 
           <!-- 电影级底部悬浮双语实时字幕条 -->
           <div id="overlaySubtitle" class="overlay-subtitle hidden">
-            <div id="overlayInput" class="overlay-src">等待输入语音...</div>
-            <div id="overlayOutput" class="overlay-dst">实时同传译文将在此同步呈现</div>
+            <div id="overlayInput" class="overlay-src" data-i18n="overlayInputDefault">等待输入语音...</div>
+            <div id="overlayOutput" class="overlay-dst" data-i18n="overlayOutputDefault">实时同传译文将在此同步呈现</div>
           </div>
         </div>
 
         <!-- 音频调音控制条 -->
         <div class="audio-bar">
           <div class="meter-wrap">
-            <span class="meter-label">输入电平</span>
+            <span class="meter-label" data-i18n="meterLabel">输入电平</span>
             <div class="meter-track">
               <div id="inputMeter" class="meter-fill"></div>
             </div>
           </div>
 
-          <label id="localMonitorWrap" class="slider-wrap hidden" title="调节本地视频/音频原声监听音量（设为 0% 可纯听 AI 配音而不影响识别）">
-            <span>原声监听</span>
+          <label id="localMonitorWrap" class="slider-wrap hidden" data-i18n-title="localMonitorTitle" title="调节本地视频/音频原声监听音量（设为 0% 可纯听 AI 配音而不影响识别）">
+            <span data-i18n="localMonitorLabel">原声监听</span>
             <input id="localMonitorGain" type="range" min="0" max="1" step="0.05" value="0.2" />
             <strong id="localMonitorVal">20%</strong>
           </label>
 
-          <label class="slider-wrap" title="调整喂给 AI 的信号放大倍数">
-            <span>AI 增益</span>
+          <label class="slider-wrap" data-i18n-title="inputGainTitle" title="调整喂给 AI 的信号放大倍数">
+            <span data-i18n="inputGainLabel">AI 增益</span>
             <input id="inputGain" type="range" min="1" max="6" step="0.2" value="2.0" />
             <strong id="inputGainVal">2.0x</strong>
           </label>
 
           <label class="slider-wrap">
-            <span>同传音量</span>
+            <span data-i18n="outputGainLabel">同传音量</span>
             <input id="outputGain" type="range" min="0" max="2.5" step="0.1" value="1.2" />
             <strong id="outputGainVal">120%</strong>
           </label>
@@ -159,26 +174,26 @@
       <section class="panel stream-panel">
         <div class="telemetry-row">
           <div class="metric-card">
-            <span class="metric-label">同传响应延迟</span>
+            <span class="metric-label" data-i18n="metricLatencyLabel">同传响应延迟</span>
             <strong id="metricLatency" class="metric-value accent">--</strong>
           </div>
           <div class="metric-card">
-            <span class="metric-label">实时语种流向</span>
+            <span class="metric-label" data-i18n="metricLangLabel">实时语种流向</span>
             <strong id="metricLang" class="metric-value">AUTO → ZH</strong>
           </div>
           <div class="metric-card">
-            <span class="metric-label">运行时长 / 译文</span>
+            <span class="metric-label" data-i18n="metricStatsLabel">运行时长 / 译文</span>
             <strong id="metricStats" class="metric-value">00:00 · 0 字</strong>
           </div>
         </div>
 
         <div class="stream-header">
-          <span>双语实时同传流</span>
-          <span id="streamHint" class="stream-hint">支持任意音视频源实时流式翻译</span>
+          <span data-i18n="streamTitle">双语实时同传流</span>
+          <span id="streamHint" class="stream-hint" data-i18n="streamHintDefault">支持任意音视频源实时流式翻译</span>
         </div>
 
         <div id="transcriptList" class="transcript-list">
-          <div class="transcript-placeholder">
+          <div class="transcript-placeholder" data-i18n="transcriptPlaceholder">
             选择任意网页、系统内录、本地文件或麦克风后，原文识别与目标语种译文将在此同步呈现。
           </div>
         </div>
@@ -186,6 +201,7 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/i18n.js?v=5"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

@@ -26,6 +26,9 @@ Real-time AI speech-to-speech dubbing & bilingual subtitle workstation powered b
 - **长时会话稳态保护**
   - 启用 `ContextWindowCompressionConfig` 滑动窗口压缩，突破长视频连续语音流上下文限制。
   - 将本地音频环形缓冲队列与上游 Gemini WebSocket 解耦，开启 `SessionResumptionConfig`，在网络波动导致 `1006 / 1011` 或 `go_away` 时自动携带句柄无感重连。
+- **中英文双语界面与语种热切换**
+  - **界面语言切换（`中 / EN`）**：支持全界面在中文与 English 之间一键无刷新切换并自动记忆偏好。
+  - **同传语种快切（`中⇄英`）**：一键在 `cmn-CN` 与 `en-US` 间切换目标翻译语言（支持同传运行中不断流热重连应用，也支持切换日/韩/西/法/德等多语言）。
 - **专为录屏与生产力设计**
   - 深色单屏左右分栏：左侧同框展示视频画面与电影级底部悬浮双语字幕，右侧实时呈现响应延迟、语种流向、字数统计与逐段双语卡片流，支持一键导出双语 `.txt` 记录。
 
@@ -40,10 +43,12 @@ OmniDub/
 ├── static/
 │   ├── index.html          # 单屏实时同传工作台页面
 │   ├── style.css           # 深色主题与录屏友好型布局样式
-│   ├── app.js              # 多源音频采集、24kHz 队列播放、字幕渲染与控制逻辑
+│   ├── i18n.js             # 中英文双语界面字典与持久化切换逻辑
+│   ├── app.js              # 多源音频采集、24kHz 队列播放、字幕渲染与热重连逻辑
 │   └── pcm-worklet.js      # 独立音频线程 16kHz PCM 重采样与 RMS 电平处理器
 ├── docs/
-│   └── preview.png         # 工作台界面预览图
+│   ├── preview.png         # 工作台中文界面预览图
+│   └── preview-en.png      # 工作台英文界面预览图
 ├── pyproject.toml          # uv 依赖与项目元数据
 ├── uv.lock
 ├── LICENSE                 # MIT License

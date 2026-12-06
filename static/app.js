@@ -1,6 +1,7 @@
-// Gemini 4 Live Translate 全场景实时同传工作台前端核心逻辑
+// OmniDub 全场景实时同传工作台前端核心逻辑
 
 const $ = (id) => document.getElementById(id);
+const i18n = () => window.OmniI18n;
 
 const state = {
   ws: null,
@@ -15,7 +16,11 @@ const state = {
   outputGainNode: null,
   nextPlayTime: 0,
   running: false,
+  pipelinesReady: false,
+  isSwitchingLang: false,
   hasError: false,
+  hasEnvKey: false,
+  configData: null,
   uplinkPackets: 0,
   startTs: 0,
   timerId: null,
@@ -24,6 +29,7 @@ const state = {
   totalTranslatedChars: 0,
   detectedSrcLang: 'AUTO',
   targetLang: 'cmn-CN',
+  activeModel: 'gemini-4-live-translate',
   turns: [],
   activeTurn: null,
 };
@@ -39,53 +45,106 @@ function resetVideoElement() {
   return freshEl;
 }
 
+/** 根据当前 UI 语言刷新下拉菜单选项、密钥徽标与动态提示 */
+function refreshLocalizedOptions() {
+  if (!state.configData) return;
+  const data = state.configData;
+
+  const modelSelect = $('modelSelect');
+  const prevModel = modelSelect.value || data.default_model;
+  modelSelect.innerHTML = data.models
+    .map((m) => `<option value="${m.id}">${i18n().getModelLabel(m.id, m.label)}</option>`)
+    .join('');
+  modelSelect.value = prevModel;
+
+  const langSelect = $('langSelect');
+  const prevLang = langSelect.value || state.targetLang || data.default_language;
+  langSelect.innerHTML = data.languages
+    .map((l) => `<option value="${l.code}">${i18n().getLanguageLabel(l.code, l.label)}</option>`)
+    .join('');
+  langSelect.value = prevLang;
+  state.targetLang = langSelect.value;
+
+  const loopbackSelect = $('loopbackSelect');
+  const prevDevice = loopbackSelect.value;
+  const devices = data.loopback_devices || [];
+  if (devices.length > 0) {
+    loopbackSelect.innerHTML = devices
+      .map(
+        (d) =>
+          `<option value="${d.index}">${d.is_default ? i18n().t('defaultDevicePrefix') : ''}${d.name}</option>`
+      )
+      .join('');
+    if (prevDevice) {
+      loopbackSelect.value = prevDevice;
+    } else if (data.default_loopback_index != null) {
+      loopbackSelect.value = String(data.default_loopback_index);
+    }
+  } else {
+    loopbackSelect.innerHTML = `<option value="">${i18n().t('noLoopbackDevice')}</option>`;
+  }
+
+  const keyBadge = $('keyBadge');
+  if (state.hasEnvKey) {
+    keyBadge.textContent = i18n().t('keyReady');
+    keyBadge.classList.remove('missing');
+  } else {
+    keyBadge.textContent = i18n().t('keyMissing');
+    keyBadge.classList.add('missing');
+  }
+
+  updateLangMetric();
+  updateStatsMetric();
+
+  if (state.mode === 'system') {
+    $('audioStageTitle').textContent = i18n().t('audioStageSysTitle');
+    $('audioStageSub').textContent = $('toggleAntiEcho').checked
+      ? i18n().t('audioStageSysAntiEchoSub')
+      : i18n().t('audioStageSysOpenSub');
+  } else if (state.mode === 'mic') {
+    $('audioStageTitle').textContent = i18n().t('audioStageMicTitle');
+    $('audioStageSub').textContent = i18n().t('audioStageMicSub');
+  }
+
+  if (state.running) {
+    const modeTag = getModeTag(state.mode);
+    setStatus('live', `${modeTag}${i18n().t('liveSuffix')} · ${state.activeModel}`);
+  } else if (!state.hasError) {
+    setStatus('idle', i18n().t('statusIdle'));
+  }
+}
+
+/** 切换界面语言（中文 <-> English） */
+function toggleUiLang() {
+  const nextLang = i18n().getLang() === 'zh' ? 'en' : 'zh';
+  i18n().applyDom(nextLang);
+  refreshLocalizedOptions();
+}
+
 /** 初始化配置下拉菜单、密钥状态与本机系统内录声卡 */
 async function initConfig() {
   try {
     const res = await fetch('/api/config');
     const data = await res.json();
-
-    const modelSelect = $('modelSelect');
-    modelSelect.innerHTML = data.models
-      .map((m) => `<option value="${m.id}">${m.label}</option>`)
-      .join('');
-    modelSelect.value = data.default_model;
-
-    const langSelect = $('langSelect');
-    langSelect.innerHTML = data.languages
-      .map((l) => `<option value="${l.code}">${l.label}</option>`)
-      .join('');
-    langSelect.value = data.default_language;
+    state.configData = data;
+    state.hasEnvKey = Boolean(data.has_env_key);
     state.targetLang = data.default_language;
-    updateLangMetric();
-
-    const loopbackSelect = $('loopbackSelect');
-    const devices = data.loopback_devices || [];
-    if (devices.length > 0) {
-      loopbackSelect.innerHTML = devices
-        .map(
-          (d) =>
-            `<option value="${d.index}">${d.is_default ? '★ [默认] ' : ''}${d.name}</option>`
-        )
-        .join('');
-      if (data.default_loopback_index != null) {
-        loopbackSelect.value = String(data.default_loopback_index);
-      }
-    } else {
-      loopbackSelect.innerHTML = '<option value="">未检测到 WASAPI 内录设备</option>';
-    }
-
-    const keyBadge = $('keyBadge');
-    if (data.has_env_key) {
-      keyBadge.textContent = '环境变量 Key 已就绪';
-      keyBadge.classList.remove('missing');
-    } else {
-      keyBadge.textContent = '未检测到 Key · 请在设置填入';
-      keyBadge.classList.add('missing');
-    }
+    refreshLocalizedOptions();
   } catch (err) {
-    setStatus('error', `配置加载失败: ${err.message}`);
+    setStatus('error', `${i18n().t('statusCfgError')}${err.message}`);
   }
+}
+
+/** 获取当前输入模式的本地化短标签 */
+function getModeTag(mode) {
+  return (
+    {
+      tab: i18n().t('modeTagTab'),
+      system: i18n().t('modeTagSystem'),
+      file: i18n().t('modeTagFile'),
+      mic: i18n().t('modeTagMic'),
+    }[mode] || 'LIVE'
+  );
 }
 
 /** 更新顶部运行状态 */
@@ -112,7 +171,56 @@ function updateLangMetric() {
 
 function updateStatsMetric() {
   const elapsed = state.startTs ? Date.now() - state.startTs : 0;
-  $('metricStats').textContent = `${formatClock(elapsed)} · ${state.totalTranslatedChars} 字`;
+  $('metricStats').textContent = `${formatClock(elapsed)} · ${state.totalTranslatedChars} ${i18n().t('charUnit')}`;
+}
+
+/** 建立与后端的 WebSocket 同传连接（支持冷启动与运行中语言热切换） */
+function openTranslationSocket() {
+  setStatus('connecting', i18n().t('statusConnecting'));
+  const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${wsProto}//${location.host}/ws/translate`);
+  ws.binaryType = 'arraybuffer';
+  state.ws = ws;
+
+  ws.onopen = () => {
+    const startPayload = {
+      type: 'start',
+      model: $('modelSelect').value,
+      target_lang: state.targetLang,
+      api_key: $('apiKeyInput').value.trim(),
+      echo_target_language: true,
+      system_instruction: $('instructionInput').value.trim(),
+      source_mode: state.mode === 'system' ? 'system' : 'browser',
+      device_index: $('loopbackSelect').value ? Number($('loopbackSelect').value) : null,
+      input_gain: parseFloat($('inputGain').value),
+    };
+    ws.send(JSON.stringify(startPayload));
+  };
+
+  ws.onmessage = async (event) => {
+    if (event.data instanceof ArrayBuffer) {
+      playPcm24k(event.data);
+      return;
+    }
+    const msg = JSON.parse(event.data);
+    handleControlMessage(msg);
+  };
+
+  ws.onerror = () => {
+    if (state.ws !== ws) return;
+    state.hasError = true;
+    setStatus('error', i18n().t('statusWsError'));
+  };
+
+  ws.onclose = () => {
+    if (state.ws !== ws || state.isSwitchingLang) return;
+    if (state.running) {
+      if (!state.hasError) {
+        setStatus('error', i18n().t('statusDisconnected'));
+      }
+      stopSession(true);
+    }
+  };
 }
 
 /** 统一启动同传会话（mode: 'tab' | 'system' | 'file' | 'mic'） */
@@ -125,6 +233,7 @@ async function startSession(mode, localFile = null) {
   state.targetLang = $('langSelect').value;
   state.detectedSrcLang = 'AUTO';
   state.hasError = false;
+  state.pipelinesReady = false;
   state.uplinkPackets = 0;
   updateLangMetric();
 
@@ -142,7 +251,7 @@ async function startSession(mode, localFile = null) {
 
   try {
     if (mode === 'tab') {
-      setStatus('connecting', '请求网页 / 屏幕音频授权...');
+      setStatus('connecting', i18n().t('statusReqTab'));
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 30 } },
         audio: {
@@ -154,7 +263,7 @@ async function startSession(mode, localFile = null) {
 
       if (stream.getAudioTracks().length === 0) {
         stream.getTracks().forEach((t) => t.stop());
-        setStatus('error', '未共享音频，请重新勾选“同时共享音频”');
+        setStatus('error', i18n().t('statusNoAudioTrack'));
         return;
       }
 
@@ -172,7 +281,7 @@ async function startSession(mode, localFile = null) {
       });
     } else if (mode === 'file') {
       if (!localFile) return;
-      setStatus('connecting', `加载本地文件: ${localFile.name}`);
+      setStatus('connecting', `${i18n().t('statusLoadFile')}${localFile.name}`);
       state.fileObjectUrl = URL.createObjectURL(localFile);
       videoEl.src = state.fileObjectUrl;
       videoEl.muted = false;
@@ -184,15 +293,15 @@ async function startSession(mode, localFile = null) {
       $('localMonitorWrap').classList.remove('hidden');
       await videoEl.play().catch(() => {});
     } else if (mode === 'system') {
-      setStatus('connecting', '正在启动 Windows 系统全局音频内录...');
+      setStatus('connecting', i18n().t('statusInitSystem'));
       $('emptyStage').classList.add('hidden');
       $('audioStage').classList.remove('hidden');
-      $('audioStageTitle').textContent = 'Windows 系统全局音频内录中';
+      $('audioStageTitle').textContent = i18n().t('audioStageSysTitle');
       $('audioStageSub').textContent = $('toggleAntiEcho').checked
-        ? '防回声已启用：已自动静音同传语音，请观看双语字幕流（或取消防回声并切分输出设备）'
-        : '全系统音频直采中：正在将本机播放声音实时同传为中文语音与字幕';
+        ? i18n().t('audioStageSysAntiEchoSub')
+        : i18n().t('audioStageSysOpenSub');
     } else if (mode === 'mic') {
-      setStatus('connecting', '请求麦克风权限...');
+      setStatus('connecting', i18n().t('statusReqMic'));
       state.mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -202,62 +311,46 @@ async function startSession(mode, localFile = null) {
       });
       $('emptyStage').classList.add('hidden');
       $('audioStage').classList.remove('hidden');
-      $('audioStageTitle').textContent = '麦克风实时拾音同传中';
-      $('audioStageSub').textContent = '请正常说话，Gemini 4 Live Translate 正在实时口语同传';
+      $('audioStageTitle').textContent = i18n().t('audioStageMicTitle');
+      $('audioStageSub').textContent = i18n().t('audioStageMicSub');
     }
 
     if ($('toggleOverlay').checked) {
       $('overlaySubtitle').classList.remove('hidden');
     }
 
-    // 建立 WebSocket 连接
-    setStatus('connecting', '正在连接 Gemini 4 Live...');
-    const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${wsProto}//${location.host}/ws/translate`);
-    ws.binaryType = 'arraybuffer';
-    state.ws = ws;
-
-    ws.onopen = () => {
-      const startPayload = {
-        type: 'start',
-        model: $('modelSelect').value,
-        target_lang: state.targetLang,
-        api_key: $('apiKeyInput').value.trim(),
-        echo_target_language: true,
-        system_instruction: $('instructionInput').value.trim(),
-        source_mode: mode === 'system' ? 'system' : 'browser',
-        device_index: $('loopbackSelect').value ? Number($('loopbackSelect').value) : null,
-        input_gain: parseFloat($('inputGain').value),
-      };
-      ws.send(JSON.stringify(startPayload));
-    };
-
-    ws.onmessage = async (event) => {
-      if (event.data instanceof ArrayBuffer) {
-        playPcm24k(event.data);
-        return;
-      }
-      const msg = JSON.parse(event.data);
-      handleControlMessage(msg);
-    };
-
-    ws.onerror = () => {
-      state.hasError = true;
-      setStatus('error', 'WebSocket 连接出错');
-    };
-
-    ws.onclose = () => {
-      if (state.running) {
-        if (!state.hasError) {
-          setStatus('error', '实时连接已断开，请重试或检查后台日志');
-        }
-        stopSession(true);
-      }
-    };
+    openTranslationSocket();
   } catch (err) {
-    setStatus('error', `启动失败: ${err.message}`);
+    setStatus('error', `${i18n().t('statusStartFail')}${err.message}`);
     await stopSession(true);
   }
+}
+
+/** 在不中断视频与共享权限的情况下热切换目标语言 */
+async function hotSwitchTargetLanguage(newLang) {
+  state.targetLang = newLang;
+  updateLangMetric();
+  if (!state.running || !state.ws) return;
+
+  state.isSwitchingLang = true;
+  state.speechCueTs = 0;
+  state.awaitingTranslation = false;
+  if (state.playCtx) {
+    state.nextPlayTime = state.playCtx.currentTime;
+  }
+  setStatus('connecting', i18n().t('statusSwitchLang'));
+
+  const oldWs = state.ws;
+  state.ws = null;
+  try {
+    if (oldWs.readyState === WebSocket.OPEN) {
+      oldWs.send(JSON.stringify({ type: 'stop' }));
+    }
+    oldWs.close();
+  } catch (_) {}
+
+  openTranslationSocket();
+  state.isSwitchingLang = false;
 }
 
 /** 处理服务端控制、电平与字幕事件 */
@@ -265,7 +358,10 @@ function handleControlMessage(msg) {
   switch (msg.type) {
     case 'ready':
       state.running = true;
-      state.startTs = Date.now();
+      state.activeModel = msg.model || $('modelSelect').value;
+      if (!state.startTs) {
+        state.startTs = Date.now();
+      }
       state.speechCueTs = 0;
       state.awaitingTranslation = false;
       $('btnCaptureTab').classList.add('hidden');
@@ -274,15 +370,14 @@ function handleControlMessage(msg) {
       $('btnCaptureMic').classList.add('hidden');
       $('btnStop').classList.remove('hidden');
 
-      const modeTag = {
-        tab: '网页/屏幕',
-        system: '系统内录',
-        file: '本地文件',
-        mic: '麦克风',
-      }[state.mode] || 'LIVE';
-      setStatus('live', `${modeTag}同传中 · ${msg.model}`);
-      state.timerId = setInterval(updateStatsMetric, 500);
-      setupAudioPipelines();
+      setStatus('live', `${getModeTag(state.mode)}${i18n().t('liveSuffix')} · ${state.activeModel}`);
+      if (!state.timerId) {
+        state.timerId = setInterval(updateStatsMetric, 500);
+      }
+      if (!state.pipelinesReady) {
+        state.pipelinesReady = true;
+        setupAudioPipelines();
+      }
       break;
 
     case 'input_level': {
@@ -294,8 +389,8 @@ function handleControlMessage(msg) {
       if (msg.packets) {
         $('streamHint').textContent =
           pct === 0
-            ? `系统内录推流中 (${msg.packets} 帧) · 当前系统无声音播放`
-            : `系统内录正常 (${msg.packets} 帧 · 电平 ${pct}%)`;
+            ? i18n().t('sysStreamSilent', { n: msg.packets })
+            : i18n().t('sysStreamActive', { n: msg.packets, pct });
       }
       break;
     }
@@ -322,7 +417,7 @@ function handleControlMessage(msg) {
       break;
 
     case 'resumed':
-      setStatus('live', msg.message || `同传运行中 · ${msg.model}`);
+      setStatus('live', msg.message || `${getModeTag(state.mode)}${i18n().t('liveSuffix')} · ${state.activeModel}`);
       break;
 
     case 'error':
@@ -335,7 +430,6 @@ function handleControlMessage(msg) {
 
 /** 初始化前端音频采集与播放管线 */
 async function setupAudioPipelines() {
-  // 1. 播放管道（所有模式均需要，系统内录防回声时将音量置 0）
   const playCtx = state.playCtx || new AudioContext();
   state.playCtx = playCtx;
   if (playCtx.state === 'suspended') {
@@ -348,12 +442,10 @@ async function setupAudioPipelines() {
   state.outputGainNode = outGain;
   state.nextPlayTime = playCtx.currentTime;
 
-  // 若为后端系统全局内录模式，无需前端再采集推流
   if (state.mode === 'system') {
     return;
   }
 
-  // 2. 浏览器采集管道（tab / file / mic）
   const captureCtx = state.captureCtx || new AudioContext();
   state.captureCtx = captureCtx;
   if (captureCtx.state === 'suspended') {
@@ -365,7 +457,6 @@ async function setupAudioPipelines() {
   if (state.mode === 'file') {
     const videoEl = $('previewVideo');
     source = captureCtx.createMediaElementSource(videoEl);
-    // 分出一路原声监听（默认 20%，支持用户调成 0% 纯听中文配音）
     const monitorGain = captureCtx.createGain();
     monitorGain.gain.value = parseFloat($('localMonitorGain').value);
     source.connect(monitorGain);
@@ -405,8 +496,8 @@ async function setupAudioPipelines() {
       if (state.uplinkPackets % 10 === 1) {
         $('streamHint').textContent =
           pct === 0
-            ? `音频推流中 (${state.uplinkPackets} 帧) · 当前音量极低`
-            : `音频推流正常 (${state.uplinkPackets} 帧 · 电平 ${pct}%)`;
+            ? i18n().t('browserStreamLow', { n: state.uplinkPackets })
+            : i18n().t('browserStreamActive', { n: state.uplinkPackets, pct });
       }
     }
   };
@@ -552,19 +643,22 @@ function onOutputTranscript(text, lang) {
 async function stopSession(preserveErrorStatus = false) {
   state.running = false;
   state.mode = null;
+  state.pipelinesReady = false;
+  state.startTs = 0;
   if (state.timerId) {
     clearInterval(state.timerId);
     state.timerId = null;
   }
 
   if (state.ws) {
-    try {
-      if (state.ws.readyState === WebSocket.OPEN) {
-        state.ws.send(JSON.stringify({ type: 'stop' }));
-      }
-      state.ws.close();
-    } catch (_) {}
+    const oldWs = state.ws;
     state.ws = null;
+    try {
+      if (oldWs.readyState === WebSocket.OPEN) {
+        oldWs.send(JSON.stringify({ type: 'stop' }));
+      }
+      oldWs.close();
+    } catch (_) {}
   }
 
   if (state.workletNode) {
@@ -599,7 +693,7 @@ async function stopSession(preserveErrorStatus = false) {
   $('overlaySubtitle').classList.add('hidden');
   $('localMonitorWrap').classList.add('hidden');
   $('inputMeter').style.width = '0%';
-  $('streamHint').textContent = '支持任意音视频源实时流式翻译';
+  $('streamHint').textContent = i18n().t('streamHintDefault');
 
   $('btnStop').classList.add('hidden');
   $('btnCaptureTab').classList.remove('hidden');
@@ -613,24 +707,27 @@ async function stopSession(preserveErrorStatus = false) {
   }
 
   if (!preserveErrorStatus) {
-    setStatus('idle', '已停止 · 待机就绪');
+    state.hasError = false;
+    setStatus('idle', i18n().t('statusStopped'));
   }
 }
 
 /** 导出双语文本记录为 TXT 文件 */
 function exportTranscripts() {
   if (state.turns.length === 0) {
-    alert('当前还没有可导出的同传记录。');
+    alert(i18n().t('exportEmpty'));
     return;
   }
+  const srcPrefix = i18n().t('exportSrcPrefix');
+  const dstPrefix = i18n().t('exportDstPrefix');
   const lines = state.turns.map(
-    (t) => `[${t.time}] (${t.srcLang} -> ${state.targetLang})\n原文：${t.src.trim()}\n译文：${t.dst.trim()}\n`
+    (t) => `[${t.time}] (${t.srcLang} -> ${state.targetLang})\n${srcPrefix}${t.src.trim()}\n${dstPrefix}${t.dst.trim()}\n`
   );
   const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `gemini4-live-translate-${Date.now()}.txt`;
+  a.download = `omnidub-transcript-${Date.now()}.txt`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -642,14 +739,14 @@ function clearTranscripts() {
   state.totalTranslatedChars = 0;
   $('metricLatency').textContent = '--';
   updateStatsMetric();
-  $('overlayInput').textContent = '等待输入语音...';
-  $('overlayOutput').textContent = '实时同传译文将在此同步呈现';
-  $('transcriptList').innerHTML =
-    '<div class="transcript-placeholder">选择任意网页、系统内录、本地文件或麦克风后，原文识别与目标语种译文将在此同步呈现。</div>';
+  $('overlayInput').textContent = i18n().t('overlayInputDefault');
+  $('overlayOutput').textContent = i18n().t('overlayOutputDefault');
+  $('transcriptList').innerHTML = `<div class="transcript-placeholder" data-i18n="transcriptPlaceholder">${i18n().t('transcriptPlaceholder')}</div>`;
 }
 
 // 事件绑定
 window.addEventListener('DOMContentLoaded', () => {
+  i18n().applyDom(i18n().getLang());
   initConfig();
 
   $('btnCaptureTab').addEventListener('click', () => startSession('tab'));
@@ -659,8 +756,20 @@ window.addEventListener('DOMContentLoaded', () => {
   $('btnStop').addEventListener('click', () => stopSession(false));
   $('btnExport').addEventListener('click', exportTranscripts);
   $('btnClear').addEventListener('click', clearTranscripts);
+  $('btnUiLang').addEventListener('click', toggleUiLang);
   $('btnSettings').addEventListener('click', () => {
     $('settingsDrawer').classList.toggle('hidden');
+  });
+
+  // 一键在中文 (cmn-CN) 与英文 (en-US) 间互切目标语言
+  $('btnSwapLang').addEventListener('click', () => {
+    const nextTarget = $('langSelect').value === 'cmn-CN' ? 'en-US' : 'cmn-CN';
+    $('langSelect').value = nextTarget;
+    hotSwitchTargetLanguage(nextTarget);
+  });
+
+  $('langSelect').addEventListener('change', (e) => {
+    hotSwitchTargetLanguage(e.target.value);
   });
 
   $('fileInput').addEventListener('change', (e) => {
@@ -671,7 +780,6 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 支持将本地视频/音频直接拖拽到左侧舞台
   const stageBox = $('stageBox');
   stageBox.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -684,7 +792,12 @@ window.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
     stageBox.classList.remove('dragover');
     const file = e.dataTransfer?.files?.[0];
-    if (file && (file.type.startsWith('video/') || file.type.startsWith('audio/') || /\.(mkv|mp4|webm|mov|mp3|wav|m4a|flac)$/i.test(file.name))) {
+    if (
+      file &&
+      (file.type.startsWith('video/') ||
+        file.type.startsWith('audio/') ||
+        /\.(mkv|mp4|webm|mov|mp3|wav|m4a|flac)$/i.test(file.name))
+    ) {
       startSession('file', file);
     }
   });
@@ -698,6 +811,7 @@ window.addEventListener('DOMContentLoaded', () => {
   $('toggleAntiEcho').addEventListener('change', (e) => {
     if (state.running && state.mode === 'system' && state.outputGainNode) {
       state.outputGainNode.gain.value = e.target.checked ? 0 : parseFloat($('outputGain').value);
+      refreshLocalizedOptions();
     }
   });
 
@@ -727,10 +841,5 @@ window.addEventListener('DOMContentLoaded', () => {
     if (state.outputGainNode && !isSystemEchoGuarded) {
       state.outputGainNode.gain.value = val;
     }
-  });
-
-  $('langSelect').addEventListener('change', (e) => {
-    state.targetLang = e.target.value;
-    updateLangMetric();
   });
 });
